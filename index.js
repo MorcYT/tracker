@@ -64,6 +64,14 @@ const commands = [
             option.setName('oyuncu')
                 .setDescription('Riot ID (Örn: gemini#3344)')
                 .setRequired(true)
+        ),
+    new SlashCommandBuilder()
+        .setName('profil')
+        .setDescription('Oyuncunun hesap seviyesini, rankını ve oyuncu kartını gösterir.')
+        .addStringOption(option =>
+            option.setName('oyuncu')
+                .setDescription('Riot ID (Örn: gemini#3344)')
+                .setRequired(true)
         )
 ].map(cmd => cmd.toJSON());
 
@@ -71,7 +79,7 @@ client.once('clientReady', async () => {
     const rest = new REST({ version: '10' }).setToken(TOKEN);
     try {
         await rest.put(Routes.applicationCommands(CLIENT_ID), { body: commands });
-        console.log(`Bot aktif: ${client.user.tag} | /rank, /sonmac ve /tracker hazır.`);
+        console.log(`Bot aktif: ${client.user.tag} | /rank, /sonmac, /tracker ve /profil hazır.`);
     } catch (err) {
         console.error('Komut kayıt hatası:', err);
     }
@@ -285,6 +293,64 @@ client.on('interactionCreate', async interaction => {
         } catch (error) {
             console.error('Tracker Sorgu Hatası:', error);
             await interaction.editReply('Maç geçmişi çekilirken bir hata oluştu.');
+        }
+    }
+
+    // --- /profil KOMUTU ---
+    if (interaction.commandName === 'profil') {
+        await interaction.deferReply();
+
+        try {
+            const hesapUrl = `https://api.henrikdev.xyz/valorant/v1/account/${encodeURIComponent(isim)}/${encodeURIComponent(etiket)}`;
+            const mmrUrl = `https://api.henrikdev.xyz/valorant/v2/mmr/${REGION}/${encodeURIComponent(isim)}/${encodeURIComponent(etiket)}`;
+
+            const [hesapRes, mmrRes] = await Promise.all([
+                fetch(hesapUrl, { headers: { 'Authorization': HENRIK_API_KEY } }),
+                fetch(mmrUrl, { headers: { 'Authorization': HENRIK_API_KEY } })
+            ]);
+
+            if (!hesapRes.ok) {
+                return interaction.editReply('Hesap bilgisi bulunamadı veya profil gizli.');
+            }
+
+            const hesapVeri = await hesapRes.json();
+            const hesap = hesapVeri.data;
+
+            if (!hesap) {
+                return interaction.editReply('Hesap bilgisi bulunamadı.');
+            }
+
+            let rankMetni = 'Unranked';
+            let peakMetni = 'Unranked';
+
+            if (mmrRes.ok) {
+                const mmrVeri = await mmrRes.json();
+                const mmr = mmrVeri.data;
+                if (mmr?.current_data?.currenttierpatched) {
+                    const rr = mmr.current_data.ranking_in_tier ?? 0;
+                    rankMetni = `${mmr.current_data.currenttierpatched} (${rr} RR)`;
+                }
+                if (mmr?.highest_rank?.patched_tier) {
+                    peakMetni = mmr.highest_rank.patched_tier;
+                }
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor(0x5865f2)
+                .setTitle(`${hesap.name}#${hesap.tag}`)
+                .setDescription(`**Bölge:** ${(hesap.region || REGION).toUpperCase()}  │  **Seviye:** ${hesap.account_level ?? '-'}`)
+                .setThumbnail(hesap.card?.small || null)
+                .setImage(hesap.card?.wide || null)
+                .addFields(
+                    { name: 'Güncel Rank', value: rankMetni, inline: true },
+                    { name: 'Peak Rank', value: peakMetni, inline: true },
+                    { name: 'Son Güncelleme', value: hesap.last_update || '-', inline: false }
+                );
+
+            await interaction.editReply({ embeds: [embed] });
+        } catch (error) {
+            console.error('Profil Sorgu Hatası:', error);
+            await interaction.editReply('Profil bilgisi çekilirken bir hata oluştu.');
         }
     }
 });
